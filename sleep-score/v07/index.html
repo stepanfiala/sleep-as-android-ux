@@ -593,9 +593,10 @@ dialog p { font:500 15px/1.45 Quicksand; color:#c6d3e2; }
   <label class="check"><input id="sounds" type="checkbox" autocomplete="off" checked>Morning sounds <small>Layout C only</small></label>
   <label class="picker">Sound style
     <select id="soundStyle" autocomplete="off">
+      <option value="bubbles" selected>Bubbles</option>
       <option value="watch">Soft watch</option>
-      <option value="triangle">Triangle</option>
-      <option value="bubbles">Bubbles</option>
+      <option value="harp">Harp &amp; triangle</option>
+      <option value="swell">Swell &amp; marimba</option>
     </select>
   </label>
   <div class="actions">
@@ -1715,6 +1716,25 @@ const morningAudio=(()=>{
     tone(f*1.78,f*1.78,.005*level,.49,.012);
     tone(f*2.63,f*2.63,.0025*level,.28,.009);
   }
+  // The G-major plucks end on the starting pitch of the triangle tags.
+  function harp(index) {
+    const f=[392,493.88,587.33,659.25,783.99][index];
+    tone(f,f,.016,.68,.014);
+    tone(f*2,f*2,.0045,.32,.009);
+    tone(f*3,f*3,.0015,.15,.008);
+  }
+  // Layer a soft open fifth and octave. The notes overlap and recede
+  // together, leaving room for the first wooden strike.
+  function swell(index) {
+    const f=[293.66,440,587.33][index];
+    tone(f,f,[.015,.012,.009][index],[1.55,1.12,.7][index],[.65,.53,.32][index]);
+  }
+  function marimba(index) {
+    const f=[587.33,739.99,880][index];
+    tone(f,f,.024,.48,.012);
+    tone(f*4.01,f*4.01,.0036,.11,.005);
+    tone(f*.5,f*.5,.006,.22,.014);
+  }
   function start() {
     if(!$("#sounds").checked) return;
     unlock();
@@ -1729,11 +1749,12 @@ const morningAudio=(()=>{
       fill(t) {
         if(t<=0 || t>=1) return;
         if(style!=="bubbles") {
-          const index=Math.floor(t*(style==="watch"?5:3));
+          const index=Math.floor(t*(style==="swell"?3:5));
           if(index===beat) return;
           beat=index;
           if(style==="watch") tick(index,[.68,.54,.8,.58,.52][index]);
-          else triangle([659.25,783.99,880][index],[.57,.64,.5][index]);
+          else if(style==="harp") harp(index);
+          else swell(index);
           return;
         }
         if(t<next || t>.96) return;
@@ -1750,7 +1771,8 @@ const morningAudio=(()=>{
           tone(f*2,f*2,.006,.23,.016);
           return;
         }
-        if(style==="triangle") return triangle([783.99,987.77,1174.66][index],.9);
+        if(style==="harp") return triangle([783.99,987.77,1174.66][index],.9);
+        if(style==="swell") return marimba(index);
         const f=[659.25,783.99,987.77][index];
         tone(f,f,.032,.29);
         tone(f*2.67,f*2.67,.005,.135);
@@ -1782,7 +1804,7 @@ function reveal(container,layout,d,audible=false) {
   const chips=rail?[...rail.querySelectorAll("button")]:[];
   const length=path?.getTotalLength()||0, duration=centered?1400:layout==="B"?1150:650;
   const fadeAt=260, fadeTime=360, delay=centered?660:0;
-  const stampAt=delay+duration+480, stagger=820, stampTime=360, burstTime=540;
+  const stampAt=delay+duration+480, stagger=640, stampTime=360, burstTime=540;
   const end=centered?stampAt+(chips.length?stagger*(chips.length-1)+stampTime/2+burstTime:0):duration;
   const sound=centered && audible && container.closest("#viewport") && !board.open ? morningAudio.start() : null;
   let frame, nextSpark=0, particles=[];
