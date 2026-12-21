@@ -536,8 +536,13 @@ dialog p { font:500 15px/1.45 Quicksand; color:#c6d3e2; }
 #floating { pointer-events:none; }
 .gauge { pointer-events:none; }
 .rail span { pointer-events:none; position:relative; }
-.rail .fleck { position:absolute; width:1cqw; height:1cqw; border-radius:50%;
-  background:currentColor; pointer-events:none; }
+.burst { position:absolute; left:0; height:0; pointer-events:none; }
+.burst .fleck { position:absolute; width:1.15cqw; height:1.15cqw; border-radius:50%;
+  background:currentColor; transform:translate(calc(-50% + var(--dx)*var(--travel)),
+    calc(-50% + var(--dy)*var(--travel))) scale(calc(var(--size)*(1 - .6*var(--travel)))); }
+.burst .fleck:nth-child(3n) { width:1.45cqw; height:1.45cqw;
+  clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%); }
+.card-frame:has(.burst) { overflow:clip; }
 .rail.stamping { left:0; right:0; padding-inline:2.68cqw; }
 .rail.stamping button { overflow:visible; }
 </style>
@@ -585,12 +590,19 @@ dialog p { font:500 15px/1.45 Quicksand; color:#c6d3e2; }
   <label class="picker">Example<select class="scenario" aria-label="Example"></select></label>
   <label class="check"><input id="blind" type="checkbox">Hide results until I rate the night</label>
   <label class="check"><input id="large" type="checkbox">Larger card text (+20%)</label>
-  <label class="check"><input id="sounds" type="checkbox" autocomplete="off">Morning sounds <small>Layout C only</small></label>
+  <label class="check"><input id="sounds" type="checkbox" autocomplete="off" checked>Morning sounds <small>Layout C only</small></label>
+  <label class="picker">Sound style
+    <select id="soundStyle" autocomplete="off">
+      <option value="watch">Soft watch</option>
+      <option value="triangle">Triangle</option>
+      <option value="bubbles">Bubbles</option>
+    </select>
+  </label>
   <div class="actions">
-    <button id="minis" class="primary">Export mini panels SVG</button>
+    <button id="replay" class="primary">Replay animation</button>
     <button id="order">Metric order</button>
     <button id="clear">Clear rating</button>
-    <button id="replay">Replay animation</button><button id="export">Export SVG</button>
+    <button id="minis">Export mini panels SVG</button><button id="export">Export SVG</button>
     <button class="compare primary">Compare all layouts</button>
     <button data-proxy="direct">Good morning</button><button data-proxy="restart">Restart tracking</button>
     <button data-proxy="hints">Show hints</button>
@@ -1651,7 +1663,7 @@ function renderFeed(id) {
   connectRows(feed,history.state.feed);
 }
 
-// Opt-in for this page only. The visual clock triggers short voices as they
+// Sound choices last for this page only. The visual clock triggers voices as they
 // become due. Never enqueue a whole sequence on a suspended audio clock.
 const morningAudio=(()=>{
   let context, bus;
@@ -1672,14 +1684,14 @@ const morningAudio=(()=>{
     voices.clear();
     setTimeout(()=>tail.disconnect(),60);
   }
-  function tone(from,to,peak,length) {
+  function tone(from,to,peak,length,attack=.021,offset=0) {
     if(!bus || context.state!=="running") return;
-    const at=context.currentTime;
+    const at=context.currentTime+offset;
     const osc=context.createOscillator(), envelope=context.createGain();
     osc.frequency.setValueAtTime(from,at);
     osc.frequency.exponentialRampToValueAtTime(to,at+length*.62);
     envelope.gain.setValueAtTime(0,at);
-    envelope.gain.linearRampToValueAtTime(peak,at+.021);
+    envelope.gain.linearRampToValueAtTime(peak,at+attack);
     envelope.gain.exponentialRampToValueAtTime(.00005,at+length);
     osc.connect(envelope).connect(bus);
     voices.add(osc);
@@ -1687,21 +1699,58 @@ const morningAudio=(()=>{
     osc.start(at);
     osc.stop(at+length);
   }
+  // A pair of quiet, damped taps suggests a watch escapement. Alternate
+  // the resonances rather than sweeping pitch as in the original bubbles.
+  function tick(index,level) {
+    const f=index%2?560:690;
+    tone(f,f,.022*level,.084,.006);
+    tone(f*2.15,f*2.15,.006*level,.042,.004);
+    tone(f*.78,f*.78,.011*level,.065,.006,.026);
+  }
+  // Inharmonic partials and a slow beating pair. Let the higher frequencies
+  // die away first so the tail stays soft even on small speakers.
+  function triangle(f,level) {
+    tone(f,f,.014*level,.84,.016);
+    tone(f+3,f+3,.009*level,.72,.022);
+    tone(f*1.78,f*1.78,.005*level,.49,.012);
+    tone(f*2.63,f*2.63,.0025*level,.28,.009);
+  }
   function start() {
-    if(!context || context.state==="closed" || !$("#sounds").checked) return;
+    if(!$("#sounds").checked) return;
+    unlock();
+    if(!context || context.state==="closed") return;
     stop();
     bus=context.createGain();
     bus.connect(context.destination);
+    const style=$("#soundStyle").value;
+    let beat=-1;
     let next=0;
     return {
-      bubble(t) {
-        if(t<=0 || t<next || t>.96) return;
+      fill(t) {
+        if(t<=0 || t>=1) return;
+        if(style!=="bubbles") {
+          const index=Math.floor(t*(style==="watch"?5:3));
+          if(index===beat) return;
+          beat=index;
+          if(style==="watch") tick(index,[.68,.54,.8,.58,.52][index]);
+          else triangle([659.25,783.99,880][index],[.57,.64,.5][index]);
+          return;
+        }
+        if(t<next || t>.96) return;
         next=t+.065+Math.random()*.04;
         const pitch=230+95*t+Math.random()*65;
         const gain=.024*Math.min(1,t*9,(1-t)*4);
         tone(pitch,pitch*1.52,gain,.155);
       },
       chime(index) {
+        if(style==="watch") {
+          const f=[392,493.88,587.33][index];
+          tick(index,.44);
+          tone(f,f,.024,.52,.025);
+          tone(f*2,f*2,.006,.23,.016);
+          return;
+        }
+        if(style==="triangle") return triangle([783.99,987.77,1174.66][index],.9);
         const f=[659.25,783.99,987.77][index];
         tone(f,f,.032,.29);
         tone(f*2.67,f*2.67,.005,.135);
@@ -1732,11 +1781,12 @@ function reveal(container,layout,d,audible=false) {
   const centered=layout==="C", rail=centered && container.querySelector(".rail");
   const chips=rail?[...rail.querySelectorAll("button")]:[];
   const length=path?.getTotalLength()||0, duration=centered?1400:layout==="B"?1150:650;
-  const delay=centered?250:0, stampAt=1900, stagger=160, stampTime=260;
-  const end=centered?stampAt+(chips.length?stagger*(chips.length-1)+stampTime:0):duration;
+  const fadeAt=260, fadeTime=360, delay=centered?660:0;
+  const stampAt=delay+duration+480, stagger=820, stampTime=360, burstTime=540;
+  const end=centered?stampAt+(chips.length?stagger*(chips.length-1)+stampTime/2+burstTime:0):duration;
   const sound=centered && audible && container.closest("#viewport") && !board.open ? morningAudio.start() : null;
   let frame, nextSpark=0, particles=[];
-  const impacts=new Set(), start=performance.now();
+  const impacts=new Set(), bursts=new Map(), start=performance.now();
   if(rail) rail.classList.add("stamping");
   function finish() {
     cancelAnimationFrame(frame);
@@ -1750,31 +1800,38 @@ function reveal(container,layout,d,audible=false) {
       const span=chip.firstElementChild;
       span.style.removeProperty("opacity");
       span.style.removeProperty("transform");
-      span.querySelectorAll(".fleck").forEach(f=>f.remove());
     }
+    for(const burst of bursts.values()) burst.remove();
     if(rail) rail.classList.remove("stamping");
     gauge.removeAttribute("data-playing");
     reveals.delete(gauge);
   }
-  function sparks(time,distance) {
-    if(path && time>=nextSpark && time<duration) {
-      const tip=path.getPointAtLength(distance);
+  const ease=t=>1-(1-t)**3;
+  function sparks(time) {
+    // Sample along the path rather than emitting several dots in one place
+    // on a slower phone. Discard gaps longer than three emissions.
+    nextSpark=Math.max(nextSpark,time-48);
+    while(nextSpark<=time && nextSpark<duration) {
+      const tip=path.getPointAtLength(length*ease(nextSpark/duration));
       // Launch outward from the actual path so sparks never cross the digits.
-      const angle=Math.atan2(tip.y-gauge.dataset.cy,tip.x-gauge.dataset.cx)+(Math.random()-.5)*1.6;
+      const angle=Math.atan2(tip.y-gauge.dataset.cy,tip.x-gauge.dataset.cx)+(Math.random()-.5)*2.3;
       const el=document.createElementNS(ns,"circle");
       el.setAttribute("class","spark");
       el.setAttribute("fill",Math.random()<.5?"#b8e3ff":"#fff");
       gauge.append(el);
-      const speed=9+Math.random()*9;
-      particles.push({el,tip,at:time,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,r:1.55+Math.random()*1.25});
-      nextSpark=(Math.floor(time/40)+1)*40;
+      const speed=14+Math.random()*17;
+      particles.push({el,tip,at:nextSpark,life:410+Math.random()*170,
+        vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,r:1.3+Math.random()*1.45});
+      nextSpark+=18;
     }
-    particles=particles.filter(({el,tip,at,vx,vy,r})=>{
-      const t=(time-at)/240;
+    particles=particles.filter(({el,tip,at,life,vx,vy,r})=>{
+      const t=(time-at)/life;
       if(t>=1) {el.remove();return false;}
-      el.setAttribute("cx",tip.x+vx*t);
-      el.setAttribute("cy",tip.y+vy*t+3*t*t);
-      el.setAttribute("r",r*(1-t));
+      const travel=t*(1.55-.55*t);
+      el.setAttribute("cx",tip.x+vx*travel);
+      el.setAttribute("cy",tip.y+vy*travel+5*t*t);
+      el.setAttribute("r",r*(1-.65*t));
+      el.setAttribute("opacity",1-t*t);
       return true;
     });
   }
@@ -1785,9 +1842,35 @@ function reveal(container,layout,d,audible=false) {
     return x>Math.max(r.left,area.left,0) && x<Math.min(r.right,area.right,innerWidth)
       && y>Math.max(area.top,0) && y<Math.min(area.bottom,innerHeight);
   }
+  function burstAt(chip) {
+    // A sibling of the scroll strip lets flecks clear the chip without
+    // clipping at the strip edge or changing the native scroll width.
+    const burst=document.createElement("div");
+    burst.className="burst";
+    burst.setAttribute("aria-hidden","true");
+    burst.style.color=chip.style.color;
+    burst.style.top=rail.offsetTop+rail.offsetHeight/2+"px";
+    burst.style.width=chip.offsetWidth+"px";
+    for(let k=0;k<14;k++) {
+      const fleck=document.createElement("i");
+      const sign=k%2?1:-1;
+      const x=(Math.floor(k/2)-3+(Math.random()-.5)*.8)/6.7;
+      const reach=.65+Math.random()*.55;
+      fleck.className="fleck";
+      fleck.style.left=(50+x*100)+"%";
+      fleck.style.top=sign*(3.25-2*x*x)+"cqw";
+      fleck.style.setProperty("--dx",x*reach*7+"cqw");
+      fleck.style.setProperty("--dy",sign*(5.2-12*x*x)*reach+"cqw");
+      fleck.style.setProperty("--size",.72+Math.random()*.6);
+      burst.append(fleck);
+    }
+    rail.after(burst);
+    bursts.set(chip,burst);
+  }
   function stamp(chip,i,elapsed) {
     const span=chip.firstElementChild;
-    const u=Math.max(0,Math.min(1,(elapsed-stampAt-i*stagger)/stampTime));
+    const age=elapsed-stampAt-i*stagger;
+    const u=Math.max(0,Math.min(1,age/stampTime));
     if(chip.inert!==(u===0)) chip.inert=u===0;
     span.style.opacity=Math.min(1,u*2);
     const scale=u<.5 ? .80+.29*(1-(1-2*u)**2) : 1+.09*(2-2*u)**2;
@@ -1796,26 +1879,26 @@ function reveal(container,layout,d,audible=false) {
       impacts.add(chip);
       if(u<1 && visible(chip)) {
         sound?.chime(i);
-        for(let k=0;k<4;k++) {
-          const fleck=document.createElement("i");
-          fleck.className="fleck";
-          fleck.style.left=(k%2?84:13)+"%";
-          fleck.style.top=(k<2?5:82)+"%";
-          span.append(fleck);
-        }
+        burstAt(chip);
       }
     }
-    const t=2*u-1;
-    span.querySelectorAll(".fleck").forEach((el,k)=>{
-      if(t>=1) return el.remove();
-      el.style.transform="translate("+(k%2?1:-1)*t*2+"cqw,"+(k<2?-1:1)*t*1.7+"cqw) scale("+(1-t)+")";
-    });
+    const burst=bursts.get(chip);
+    if(!burst) return;
+    const t=(age-stampTime/2)/burstTime;
+    if(t>=1) {
+      burst.remove();
+      bursts.delete(chip);
+      return;
+    }
+    burst.style.transform="translateX("+(chip.offsetLeft-rail.scrollLeft)+"px)";
+    burst.style.setProperty("--travel",1-(1-t)**2);
+    burst.style.opacity=1-t*t;
   }
   function tick(now) {
     if(!gauge.isConnected || reduced.matches || document.hidden) return finish();
     const elapsed=Math.max(0,now-start);
     if(elapsed>=end) return finish();
-    const time=elapsed-delay, t=Math.max(0,Math.min(1,time/duration)), progress=1-(1-t)**3;
+    const time=elapsed-delay, t=Math.max(0,Math.min(1,time/duration)), progress=ease(t);
     const distance=length*progress;
     if(path) {
       path.style.opacity=progress?1:0;
@@ -1823,10 +1906,11 @@ function reveal(container,layout,d,audible=false) {
     }
     if(layout!=="A") label.textContent=Math.round(d.score*progress)+"%";
     if(centered) {
-      gauge.style.opacity=Math.min(1,elapsed/150);
+      const fade=Math.max(0,Math.min(1,(elapsed-fadeAt)/fadeTime));
+      gauge.style.opacity=fade*fade*(3-2*fade);
       if(time>=0 && length) {
-        sparks(time,distance);
-        sound?.bubble(t);
+        sparks(time);
+        sound?.fill(t);
       }
       chips.forEach((chip,i)=>stamp(chip,i,elapsed));
     }
@@ -2168,6 +2252,7 @@ $("#options").onclick = () => {updateReplay();present(settings);};
 $("#clear").onclick = () => dismiss(()=>rate(0));
 $("#minis").onclick = ()=>exportMinis(state.layout);
 function updateReplay() {
+  $("#soundStyle").disabled=!$("#sounds").checked;
   $("#replay").textContent=state.layout==="C" && $("#sounds").checked && !reduced.matches
     ? "Replay with sound" : "Replay animation";
 }
@@ -2176,6 +2261,7 @@ $("#sounds").onchange=()=>{
   else morningAudio.stop();
   updateReplay();
 };
+$("#soundStyle").onchange=()=>morningAudio.stop();
 reduced.addEventListener("change",updateReplay);
 $("#replay").onclick = () => {
   if(state.layout==="C" && $("#sounds").checked && !reduced.matches) morningAudio.unlock();
