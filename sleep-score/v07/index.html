@@ -593,10 +593,10 @@ dialog p { font:500 15px/1.45 Quicksand; color:#c6d3e2; }
   <label class="check"><input id="sounds" type="checkbox" autocomplete="off" checked>Morning sounds <small>Layout C only</small></label>
   <label class="picker">Sound style
     <select id="soundStyle" autocomplete="off">
-      <option value="bubbles" selected>Bubbles</option>
+      <option value="bubbles">Bubbles</option>
       <option value="watch">Soft watch</option>
       <option value="harp">Harp &amp; triangle</option>
-      <option value="swell">Swell &amp; marimba</option>
+      <option value="swell" selected>Swell &amp; marimba</option>
     </select>
   </label>
   <div class="actions">
@@ -1804,7 +1804,7 @@ function reveal(container,layout,d,audible=false) {
   const chips=rail?[...rail.querySelectorAll("button")]:[];
   const length=path?.getTotalLength()||0, duration=centered?1400:layout==="B"?1150:650;
   const fadeAt=260, fadeTime=360, delay=centered?660:0;
-  const stampAt=delay+duration+480, stagger=640, stampTime=360, burstTime=540;
+  const stampAt=delay+duration+480, stagger=480, stampTime=360, burstTime=540;
   const end=centered?stampAt+(chips.length?stagger*(chips.length-1)+stampTime/2+burstTime:0):duration;
   const sound=centered && audible && container.closest("#viewport") && !board.open ? morningAudio.start() : null;
   let frame, nextSpark=0, particles=[];
