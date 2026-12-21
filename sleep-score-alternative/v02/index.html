@@ -1357,10 +1357,7 @@ const tagFill="#383d44";
 function tagColor(layout,t) {
   if(layout==="A") return {positive:mint,negative:red,neutral:"#d5dae3"}[t.tone];
   if(layout==="B") return white;
-  return {record:blue,comparison:white,goal:palettes[config(layout).palette][0]}[t.family];
-}
-function tagSurface(layout,t){
-  return layout==="C" && t.family==="record"?"#192637":tagFill;
+  return {record:sky,comparison:"#ffdb74",goal:"#ffb780"}[t.family];
 }
 function tagSize(t,max=318) {
   const lines=wrap(t.label,max-36);
@@ -1368,7 +1365,7 @@ function tagSize(t,max=318) {
 }
 function pill(layout,t,x,y) {
   const ink=tagColor(layout,t), cy=y+t.h/2;
-  const body=rect(x,y+3,t.w,t.h-6,13,tagSurface(layout,t))+icon(t.symbol,x+16,cy,14,ink)+
+  const body=rect(x,y+3,t.w,t.h-6,13,tagFill)+icon(t.symbol,x+16,cy,14,ink)+
     t.lines.map((s,i)=>left(x+27,cy+4+(i-(t.lines.length-1)/2)*16,s,XS,600,ink)).join("");
   return target("tag-"+t.family,t.label,x,y,t.w,t.h,body);
 }
@@ -1472,19 +1469,25 @@ function meter(x,y,enc,mini){
   for(let n=0;n<5;n++) s+='<rect x="'+(x+(n-2)*(w+gap)-w/2)+'" y="'+(y-h/2)+'" width="'+w+'" height="'+h+'" rx="'+(bar?1.8:w/2)+'" fill="'+color+'" opacity="'+(n<points?1:.22)+'"/>';
   return s;
 }
-function radarHeader(layout,d,compact){
-  const labels=config(layout).legend==="labels";
+function radarHeader(layout,d,compact,contentInset){
+  const {legend,count,marks}=config(layout);
+  const labels=legend==="labels";
   // Reserve more cell height for status icons on compact morning screens.
-  const dense=compact && !state.large && config(layout).marks!=="none";
-  const r=labels?(state.large?37:dense?38:45):config(layout).legend==="icons"?(dense?39:compact?45:54):(dense?48:compact?54:60);
-  const cx=labels?211:226, cy=dense?58:compact?66:state.large?79:76;
-  const bottom=cy+(dense?54:compact?62:70);
+  const dense=compact && !state.large && marks!=="none";
+  const r=labels?(state.large?37:dense?38:45):legend==="icons"?(dense?39:compact?45:54):(dense?48:compact?54:60);
+  // Match the grid's 11-unit inset from the visible legend, not the circle.
+  // Nine sectors put one icon directly below the center, eight straddle it.
+  // The paths occupy about 10 of the 14 units in each icon's view box.
+  const inset=11, orbit=r+(labels?9:11), half=labels?XS*scale()/2+1:5;
+  const extent=angle=>legend==="none"?r+1:Math.round(orbit*Math.cos(angle)+half);
+  const cx=labels?211:226, cy=inset+extent(Math.PI/count);
+  const bottom=cy+extent(count===9?0:Math.PI/count)+inset-contentInset;
   // The left XS legend sits close to a large period caption. Keep the
   // caption within the heading's target at both sector counts.
   const stacked=labels && d.average && state.large;
   const scope=stacked?d.scope.split(" "):[d.scope];
-  const title=left(18,cy-(stacked?41:27),"Score",L,700)+
-    scope.map((s,i)=>left(18,cy-(stacked?19:6)+i*18,s,S,600,sub)).join("");
+  const title=left(18,cy-(stacked?37:27),"Score",L,700)+
+    scope.map((s,i)=>left(18,cy-(stacked?16:6)+i*18,s,S,600,sub)).join("");
   const heading=d.id==="dashboard"?target("stats","Open Stats",7,5,120,cy+1,title):title;
   const total=left(18,cy+32,d.scoreText,XL,700);
   const desc="Open radar explanation";
@@ -1530,11 +1533,11 @@ function miniParts(layout,d){
   const top=state.large?70:61, h=(state.large?69:59)+(marks==="under"?13:marks==="corner"?6:0);
   let title=left(17,d.context?25:top/2+5,d.title,L*scale(),700);
   if(d.context) title+=left(17,state.large?49:44,d.context,XS*scale(),600,sub);
-  // In Stats the outer tile is inset 9+2 units. Mirror that gap to the left.
-  const edge=11, radius=top/2-5, cx=d.dashboard?239:336-edge-radius;
+  // Mirror the outer tile inset between the score and chart on every mini.
+  const edge=11, radius=top/2-5, cx=336-edge-radius;
   const showChart=!d.locked && d.score!=null;
   if(showChart) title+=radar(layout,d,cx,top/2,radius,true);
-  const scoreRight=d.dashboard?321:showChart?cx-radius-edge:336-edge;
+  const scoreRight=showChart?cx-radius-edge:336-edge;
   title+=right(scoreRight,top/2+5,d.scoreText,M*scale(),700);
   const cells=d.metrics.map((m,i)=>radarCell(layout,m,i%3*106,Math.floor(i/3)*h,106,h,true)).join("");
   return {title,cells,width:336,top,w:106,stripWidth:318,stripHeight:3*h};
@@ -1542,7 +1545,9 @@ function miniParts(layout,d){
 
 function header(layout,d,blueCard,exporting,compact) {
   const tags=tagsFor(layout,d.tags).map(t=>tagSize(t));
-  const score=radarHeader(layout,d,compact);
+  // Account for the inset above the first visible tile or chip.
+  const contentInset=tags.length?(exporting?3:7):6;
+  const score=radarHeader(layout,d,compact,contentInset);
   let body=score.body;
   const stripTop=score.bottom;
   let y=stripTop, strip="";
@@ -1560,7 +1565,7 @@ function header(layout,d,blueCard,exporting,compact) {
     y+=Math.max(...row.map(t=>t.h));
   } else if (tags.length) {
     // A native overflow container keeps the vertical player gesture intact.
-    strip=tags.map(t=>`<button data-tag="tag-${t.family}" style="color:${tagColor(layout,t)}"><span style="background:${tagSurface(layout,t)}">${icon(t.symbol,7,7,14,"currentColor")}${escapeText(t.label)}</span></button>`).join("");
+    strip=tags.map(t=>`<button data-tag="tag-${t.family}" style="color:${tagColor(layout,t)}"><span>${icon(t.symbol,7,7,14,"currentColor")}${escapeText(t.label)}</span></button>`).join("");
     y+=40;
   }
   return {body,y:y+4,strip,stripTop};
@@ -1643,7 +1648,7 @@ function miniData(age,dashboard=false) {
     // A population index exists but its reference midpoint does not.
     Object.assign(metrics.find(m=>m.i===1),{value:community.sri+"%",muted:false,status:unavailable});
   }
-  return {age,title,group,metrics,dashboard,locked:!group && d.hidden,
+  return {age,title,group,metrics,locked:!group && d.hidden,
     context:group?"Community":masked?"":interval(age,source[0]),
     score:masked?null:d.score,scoreText:masked?"—":d.scoreText,
     status:masked?unavailable:d.status};
